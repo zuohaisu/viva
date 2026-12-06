@@ -251,6 +251,15 @@ pub fn run_domain_command(args: &[String]) -> Result<()> {
             }
             effect(&home, "server.stop", json!({}))?
         }
+        "synthetic-recall" => {
+            let [_, query] = args else {
+                return Err(Error::Validation(
+                    "usage: viva runtime member synthetic-recall QUERY".into(),
+                ));
+            };
+            member_effect(&home, json!({"action":"synthetic_recall", "detail":query}))?["recall"]
+                .clone()
+        }
         "handoff" => {
             let mut params = json!({"action": "handoff"});
             let mut index = 1;

@@ -132,6 +132,40 @@ impl DomainBridge {
         Ok((binding, grant))
     }
 
+    pub(super) fn read_bound_synthetic_source(
+        &self,
+        credential: &str,
+        grant: Option<&str>,
+        query: &str,
+        peer: herdr::embedding::TransportPeer,
+    ) -> io::Result<serde_json::Value> {
+        // Bind to THIS execution's grant; never substitute another live grant
+        // for the same member, or infer an individual from a display name.
+        let check = || {
+            let (binding, used) =
+                self.authorize_member(credential, grant, peer, "synthetic_memory_read", None)?;
+            if used != binding.grant_id || grant.is_none() {
+                return Err(
+                    self.member_effect_denied("synthetic_reader_wrong_execution_grant", peer)
+                );
+            }
+            Ok(binding)
+        };
+        let binding = check()?;
+        let reader = self
+            .synthetic_reader
+            .as_ref()
+            .ok_or_else(|| io::Error::other("synthetic reader not configured"))?;
+        if !reader.maps(&binding) {
+            return Err(self.member_effect_denied("synthetic_reader_unmapped", peer));
+        }
+        // A Runtime I/O timeout is not the native pre-confirmation retry gate.
+        let result = reader.recall(&binding, query).map_err(io::Error::other)?;
+        // Slow service or revocation during lookup: do not deliver the data.
+        check()?;
+        Ok(result)
+    }
+
     pub(super) fn prepare_bound_member_execution(
         &self,
         request: ExecutionRequest,

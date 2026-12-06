@@ -318,6 +318,10 @@ pub enum ResponseResult {
     VivaMemberReported {
         event_seq: i64,
     },
+    /// Viva #214: scoped synthetic sources, not a claim of model use.
+    VivaSyntheticRecall {
+        recall: serde_json::Value,
+    },
     Ok {},
 }
 

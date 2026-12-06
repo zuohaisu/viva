@@ -13,6 +13,7 @@ mod owner_anchor;
 mod persistence;
 #[cfg(all(test, unix))]
 mod reconnect_tests;
+mod synthetic_reader;
 
 use crate::{
     authority::AuthorityEngine,
@@ -83,6 +84,7 @@ impl NativeExecutionState {
 }
 
 struct DomainBridge {
+    synthetic_reader: Option<synthetic_reader::Reader>,
     persistence: persistence::Persistence,
     home: PathBuf,
     host_id: String,
@@ -436,6 +438,15 @@ impl herdr::embedding::DomainServices for DomainBridge {
         peer: herdr::embedding::TransportPeer,
     ) -> io::Result<ExecutionPlan> {
         self.prepare_bound_member_execution(request, credential, grant, peer)
+    }
+    fn synthetic_recall(
+        &self,
+        credential: &str,
+        grant: Option<&str>,
+        query: &str,
+        peer: herdr::embedding::TransportPeer,
+    ) -> io::Result<serde_json::Value> {
+        self.read_bound_synthetic_source(credential, grant, query, peer)
     }
     fn member_handoff(
         &self,
@@ -1776,6 +1787,11 @@ pub fn run(args: &[String]) -> Result<()> {
                 .into(),
         ));
     }
+    // Consume the operator's one-shot descriptor before any helper/pane is
+    // launched. Only a directly provisioned server gets the reader; a TUI or
+    // member command given the descriptor by mistake must not pass it on.
+    let server_role = args.first().map(String::as_str) == Some("server");
+    let synthetic_reader = synthetic_reader::Reader::from_host_descriptor().filter(|_| server_role);
     let home = paths::viva_home(None);
     if args.first().map(String::as_str) == Some("upgrade") {
         return upgrade::run(&home, &args[1..]);
@@ -1787,7 +1803,7 @@ pub fn run(args: &[String]) -> Result<()> {
     if args.first().map(String::as_str) == Some("member") {
         if matches!(
             args.get(1).map(String::as_str),
-            Some("dispatch" | "handoff")
+            Some("dispatch" | "handoff" | "synthetic-recall")
         ) {
             return cli::run_domain_command(&args[1..]);
         }
@@ -1842,7 +1858,6 @@ pub fn run(args: &[String]) -> Result<()> {
     // the private runtime capability after resolving the running host identity.
     let pre_provisioned_anchor = owner_anchor::take_inherited()
         .map_err(|error| Error::Validation(format!("owner anchor is unusable: {error}")))?;
-    let server_role = args.first().map(String::as_str) == Some("server");
     let host_id = if server_role {
         match pre_provisioned_anchor.as_deref() {
             Some(anchor) => owner_anchor::host_id(anchor)
@@ -1869,6 +1884,7 @@ pub fn run(args: &[String]) -> Result<()> {
         child_prefix: vec!["runtime".into()],
         owner_anchor: spawn_anchor,
         domain: Arc::new(DomainBridge {
+            synthetic_reader,
             persistence: persistence::Persistence::new(&home)?,
             clients: Mutex::new(client_authority::ClientAuthority::new()),
             owner_anchor: Mutex::new(if server_role {
@@ -2120,6 +2136,7 @@ mod tests {
             stop_requested: false,
         };
         let bridge = DomainBridge {
+            synthetic_reader: None,
             persistence: persistence::Persistence::new(home).unwrap(),
             home: home.to_path_buf(),
             host_id: "native-exit-fixture".into(),
