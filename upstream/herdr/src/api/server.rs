@@ -387,6 +387,55 @@ fn handle_connection_with_stop(
                 ),
             }
         }
+        // Viva #214: like member.report, serve the read on the socket worker,
+        // not the serialized app/UI queue. No caller-provided peer or scope.
+        Method::VivaMemberEffect(params) if params.action == "synthetic_recall" => {
+            let read = || {
+                let ctx = crate::embedding::context()
+                    .ok_or_else(|| io::Error::other("Viva unavailable"))?;
+                let peer = crate::ipc::transport_peer(&stream)?;
+                if params.transport_lifetime.as_deref()
+                    != Some(&crate::embedding::peer_lifetime_marker(peer)?)
+                    || params.member_id.is_some()
+                    || params.task_id.is_some()
+                    || params.launch.is_some()
+                {
+                    ctx.domain
+                        .refused("synthetic_recall.invalid_source_or_scope", Some(peer))?;
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "invalid source or scope",
+                    ));
+                }
+                ctx.domain.synthetic_recall(
+                    &params.credential,
+                    params.grant_id.as_deref(),
+                    &params.detail,
+                    peer,
+                )
+            };
+            match read() {
+                Ok(recall) => write_json_line_allow_disconnect(
+                    &mut stream,
+                    &SuccessResponse {
+                        id: request_id,
+                        result: ResponseResult::VivaSyntheticRecall { recall },
+                    },
+                ),
+                Err(e) => write_text_line_allow_disconnect(
+                    &mut stream,
+                    &error_response_json(
+                        request_id,
+                        if e.kind() == io::ErrorKind::WouldBlock {
+                            "member_not_ready"
+                        } else {
+                            "synthetic_recall_failed"
+                        },
+                        e.to_string(),
+                    ),
+                ),
+            }
+        }
         Method::VivaMemberReport(params) => {
             match crate::embedding::member_report(&params, &stream) {
                 Ok(event_seq) => write_json_line_allow_disconnect(

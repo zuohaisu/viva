@@ -10844,6 +10844,21 @@
               "type": "object"
             },
             {
+              "description": "Viva #214: scoped synthetic sources, not a claim of model use.",
+              "properties": {
+                "recall": true,
+                "type": {
+                  "const": "viva_synthetic_recall",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "recall"
+              ],
+              "type": "object"
+            },
+            {
               "properties": {
                 "type": {
                   "const": "ok",

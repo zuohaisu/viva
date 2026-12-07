@@ -115,6 +115,16 @@ pub trait DomainServices: Send + Sync {
     ) -> io::Result<i64> {
         Err(io::Error::other("member handoff unavailable"))
     }
+    /// Viva #214: opt-in, process-bound read; never grants controller access.
+    fn synthetic_recall(
+        &self,
+        _credential: &str,
+        _grant: Option<&str>,
+        _query: &str,
+        _peer: TransportPeer,
+    ) -> io::Result<serde_json::Value> {
+        Err(io::Error::other("synthetic recall unavailable"))
+    }
     fn redact_persistence(&self, value: &serde_json::Value) -> io::Result<serde_json::Value> {
         Ok(value.clone())
     }
